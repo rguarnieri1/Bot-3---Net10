@@ -15,7 +15,7 @@
     "taxRate": 0.26
   },
   "monitoring": {
-    "intervalMinutes": 15,
+    "intervalMinutes": 60,
     "enableNotifications": true,
     "maxCryptocurrenciesToAnalyze": 25,
     "candleTimeframe": "4h",

@@ -5,6 +5,7 @@ namespace BotCripto.Services;
 
 public class BotSchedulerService
 {
+    private const int CheckIntervalMinutes = 60;
     private readonly InteractiveBrokersDataService _dataService;
     private readonly NotificationService _notificationService;
     private readonly ReportingService _reportingService;
@@ -13,6 +14,7 @@ public class BotSchedulerService
     private Timer? _marketCheckTimer;
     private Timer? _weeklyReportTimer;
     private bool _isRunning = false;
+    private CancellationTokenSource _shutdownCts = new();
 
     private decimal _currentAccountValue = 1000m;
     private int _checksPerformed = 0;
@@ -49,30 +51,30 @@ public class BotSchedulerService
         _isRunning = true;
         Console.WriteLine("\n🤖 Bot Mercato Italiano - ERTF Ita avviato!");
         Console.WriteLine("📊 Fonte Dati: Interactive Brokers (Mercato Italiano)");
-        Console.WriteLine("📊 Monitoraggio ogni 15 minuti...\n");
+        Console.WriteLine($"📊 Monitoraggio ogni {CheckIntervalMinutes} minuti...\n");
 
         // Connetti a Interactive Brokers
         Console.WriteLine("🔌 Tentativo connessione Interactive Brokers...");
         bool connected = await _dataService.ConnectAsync("", "");
         if (!connected)
         {
-            Console.WriteLine("\n⚠️  AVVISO: Connessione IB non disponibile");
-            Console.WriteLine("Continuerò con dati demo per il testing\n");
+            Console.WriteLine("\n🛑 ARRESTO: Connessione a Interactive Brokers non disponibile.");
+            Console.WriteLine("Il bot non usa mai dati demo: senza dati reali non può operare.\n");
+            _isRunning = false;
+            return;
         }
-        else
-        {
-            Console.WriteLine("✅ Connesso a Interactive Brokers!\n");
-        }
+
+        Console.WriteLine("✅ Connesso a Interactive Brokers!\n");
 
         // Esegui il primo controllo immediatamente
         await CheckMarketAsync();
 
-        // Timer per il controllo ogni 15 minuti (900000 ms)
+        // Timer per il controllo ogni CheckIntervalMinutes minuti
         _marketCheckTimer = new Timer(
             async _ => await CheckMarketAsync(),
             null,
-            TimeSpan.FromMinutes(15),
-            TimeSpan.FromMinutes(15));
+            TimeSpan.FromMinutes(CheckIntervalMinutes),
+            TimeSpan.FromMinutes(CheckIntervalMinutes));
 
         // Timer per il report settimanale (ogni lunedì alle 00:00)
         var now = DateTime.UtcNow;
@@ -89,7 +91,14 @@ public class BotSchedulerService
 
         Console.WriteLine($"⏰ Prossimo report settimanale: {nextMonday:yyyy-MM-dd HH:mm:ss}");
 
-        await Task.Delay(-1);
+        try
+        {
+            await Task.Delay(-1, _shutdownCts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // Arresto richiesto (es. connessione IB persa durante l'esecuzione)
+        }
     }
 
     public void Stop()
@@ -107,6 +116,14 @@ public class BotSchedulerService
     {
         try
         {
+            if (!_dataService.IsConnected)
+            {
+                Console.WriteLine("\n🛑 ARRESTO: connessione a Interactive Brokers persa. Il bot non usa mai dati demo.");
+                Stop();
+                _shutdownCts.Cancel();
+                return;
+            }
+
             _checksPerformed++;
             Console.WriteLine($"\n⏱️  Ciclo #{_checksPerformed} - {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
 

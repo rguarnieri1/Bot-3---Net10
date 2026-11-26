@@ -79,14 +79,15 @@ public class InteractiveBrokersDataService
             Console.WriteLine("   1. TWS sia aperto e in esecuzione");
             Console.WriteLine("   2. API sia abilitata: Settings → API → Settings → Enable ActiveX and Socket Clients");
             Console.WriteLine("   3. La porta 7497 sia accessibile");
-            Console.WriteLine("⚠️  ATTENZIONE: Sistema operando in modalità DEMO (nessun fallback disponibile)");
             _ibClient = null;
             _useRealtimeMode = false;
-            _sessionId = "demo_only";
-            _currentDataSource = "Demo Data";
+            _sessionId = "";
+            _currentDataSource = "Non connesso";
             return false;
         }
     }
+
+    public bool IsConnected => _sessionId == "tws_direct_socket" && _ibClient != null;
 
     public async Task<List<Cryptocurrency>> GetItalianStocksAsync()
     {
@@ -155,26 +156,23 @@ public class InteractiveBrokersDataService
                 }
             }
 
-            // PRIMO TENTATIVO: Interactive Brokers TWS (PRIMARIA)
-            if (_sessionId == "tws_direct_socket" && _ibClient != null)
+            if (!IsConnected)
             {
-                var price = await GetPriceFromTwsAsync(ibSymbol);
-                if (price > 0)
-                {
-                    _priceCache[ibSymbol] = price;
-                    _lastCacheUpdate = DateTime.UtcNow;
-                    Console.WriteLine($"✅ {ibSymbol}: €{price:F2} (IB TWS - Real-Time)");
-                    return price;
-                }
-                else
-                {
-                    Console.WriteLine($"⚠️  {ibSymbol}: TWS non ha dati, usando demo...");
-                }
+                Console.WriteLine($"⚠️  {ibSymbol}: nessuna connessione IB, simbolo saltato (mai dati demo)");
+                return -1m;
             }
 
-            // ULTIMO RICORSO: Demo Data
-            Console.WriteLine($"⚠️  {ibSymbol}: Usando prezzo demo (fallback finale)");
-            return GetDemoPrice(ibSymbol);
+            var price = await GetPriceFromTwsAsync(ibSymbol);
+            if (price > 0)
+            {
+                _priceCache[ibSymbol] = price;
+                _lastCacheUpdate = DateTime.UtcNow;
+                Console.WriteLine($"✅ {ibSymbol}: €{price:F2} (IB TWS - Real-Time)");
+                return price;
+            }
+
+            Console.WriteLine($"⚠️  {ibSymbol}: TWS non ha dati reali, simbolo saltato (mai dati demo)");
+            return -1m;
         }
         catch (Exception ex)
         {
@@ -208,29 +206,6 @@ public class InteractiveBrokersDataService
             Console.WriteLine($"   ⚠️  TWS market data ({ibSymbol}): {ex.Message}");
             return -1m;
         }
-    }
-
-    private decimal GetDemoPrice(string ibSymbol)
-    {
-        return ibSymbol switch
-        {
-            "ENI.MI" => 14.85m,
-            "ISP.MI" => 3.45m,
-            "UCG.MI" => 35.92m,
-            "TIT.MI" => 0.3185m,
-            "BAMI.MI" => 8.65m,
-            "BPE.MI" => 6.78m,
-            "STM.MI" => 34.50m,
-            "ENEL.MI" => 6.42m,
-            "AZM.MI" => 43.21m,
-            "FTSEMIB.MIX" => 34567.89m,
-            "EQNR.MI" => 28.75m,
-            "EXS2.MI" => 65.43m,
-            "VWRL.MI" => 87.65m,
-            "MICC.MI" => 15.32m,
-            "UNL.MI" => 58.92m,
-            _ => -1m
-        };
     }
 
     // Contratto IB per un titolo del mercato italiano (Borsa Italiana / Euronext Milan).
@@ -281,50 +256,26 @@ public class InteractiveBrokersDataService
 
             var ibSymbol = symbol.Contains(".") ? symbol : $"{symbol}.MI";
 
-            // Prova a ottenere candele reali da IB
-            if (!string.IsNullOrEmpty(_sessionId))
+            if (!IsConnected)
             {
-                var realCandles = await GetRealCandlesFromIbAsync(ibSymbol, interval, limit);
-                if (realCandles != null && realCandles.Count >= 50)
-                {
-                    Console.WriteLine($"✅ {ibSymbol}: {realCandles.Count} candele caricate da IB");
-                    return realCandles;
-                }
+                Console.WriteLine($"⚠️  {ibSymbol}: nessuna connessione IB, candele saltate (mai dati demo)");
+                return new List<Candle>();
             }
 
-            // Fallback a dati demo se API non disponibile
-            Console.WriteLine($"⚠️  Uso candele demo per {ibSymbol}");
-            return GenerateDemoCandles(symbol, limit);
+            var realCandles = await GetCandlesFromTwsAsync(ibSymbol, interval, limit);
+            if (realCandles != null && realCandles.Count >= 50)
+            {
+                Console.WriteLine($"✅ {ibSymbol}: {realCandles.Count} candele caricate da IB");
+                return realCandles;
+            }
+
+            Console.WriteLine($"⚠️  {ibSymbol}: TWS non ha candele sufficienti, simbolo saltato (mai dati demo)");
+            return new List<Candle>();
         }
         catch (Exception ex)
         {
             Console.WriteLine($"❌ Errore candele {symbol}: {ex.Message}");
-            return GenerateDemoCandles(symbol, limit);
-        }
-    }
-
-    private async Task<List<Candle>> GetRealCandlesFromIbAsync(string ibSymbol, string interval, int limit)
-    {
-        try
-        {
-            // Usa SOLO connessione TWS diretta
-            if (_sessionId != "tws_direct_socket" || _ibClient == null)
-            {
-                return null;
-            }
-
-            var candles = await GetCandlesFromTwsAsync(ibSymbol, interval, limit);
-            if (candles != null && candles.Count >= 50)
-            {
-                return candles;
-            }
-
-            // Se fallisce, ritorna null per usare demo
-            return null;
-        }
-        catch
-        {
-            return null;
+            return new List<Candle>();
         }
     }
 
@@ -426,61 +377,6 @@ public class InteractiveBrokersDataService
         }
 
         return status;
-    }
-
-    private List<Candle> GenerateDemoCandles(string symbol, int limit)
-    {
-        var candles = new List<Candle>();
-        var basePrice = GetSymbolBasePrice(symbol);
-        var random = new Random();
-
-        for (int i = limit; i > 0; i--)
-        {
-            var time = DateTime.UtcNow.AddHours(-i);
-            var volatility = basePrice * 0.01m;
-            var open = basePrice + (decimal)(random.NextDouble() - 0.5) * (volatility * 2);
-            var close = open + (decimal)(random.NextDouble() - 0.5) * volatility;
-            var high = Math.Max(open, close) + (decimal)random.NextDouble() * volatility;
-            var low = Math.Min(open, close) - (decimal)random.NextDouble() * volatility;
-            var volume = 500000m + (decimal)(random.NextDouble() * 4500000);
-
-            candles.Add(new Candle
-            {
-                Time = time,
-                Open = open,
-                High = high,
-                Low = low,
-                Close = close,
-                Volume = volume
-            });
-
-            basePrice = close;
-        }
-
-        return candles.OrderBy(c => c.Time).ToList();
-    }
-
-    private decimal GetSymbolBasePrice(string symbol)
-    {
-        return symbol switch
-        {
-            "ENI" => 14.85m,
-            "ISP" => 3.45m,
-            "UCG" => 35.92m,
-            "TIT" => 0.3185m,
-            "BAMI" => 8.65m,
-            "BPE" => 6.78m,
-            "STM" => 34.50m,
-            "ENEL" => 6.42m,
-            "AZM" => 43.21m,
-            "FTSEMIB" => 34567.89m,
-            "EQNR" => 28.75m,
-            "EXS2" => 65.43m,
-            "VWRL" => 87.65m,
-            "MICC" => 15.32m,
-            "UNL" => 58.92m,
-            _ => 10m
-        };
     }
 
     private async Task RateLimitDelay()

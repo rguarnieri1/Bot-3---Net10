@@ -31,7 +31,7 @@ async Task RunLiveAsync()
     Console.WriteLine("     • Filtri: Volume, RSI, Breakout Confirmation");
     Console.WriteLine("\nImpostazioni:");
     Console.WriteLine("  • Capitale Iniziale: €150.00");
-    Console.WriteLine("  • Intervallo Monitoraggio: 15 minuti");
+    Console.WriteLine("  • Intervallo Monitoraggio: 60 minuti");
     Console.WriteLine("  • Max Crypto: 25");
     Console.WriteLine("  • Risk per Trade: 2% (€3.00)");
     Console.WriteLine("  • Max Position Size: 10% (€15.00)");
