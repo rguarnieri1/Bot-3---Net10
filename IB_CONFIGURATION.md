@@ -12,7 +12,7 @@ Bot 3 è stato configurato per scaricare i dati di mercato dal **Mercato Italian
 ## 🔧 Setup Iniziale
 
 ### Prerequisiti
-1. **Account Interactive Brokers** attivo (roberto.guarnieri2@gmail.com)
+1. **Account Interactive Brokers** attivo
 2. **TWS (Trader Workstation)** installato sul PC
 3. **Client Portal Gateway** attivato in TWS
 
@@ -163,7 +163,7 @@ Se la connessione non riesce, il bot continua automaticamente con **dati demo** 
 ## ✅ Attivazione Trading Reale
 
 **Data Attivazione**: 2026-09-09  
-**Abilitato da**: Utente (roberto.guarnieri2@gmail.com)
+**Abilitato da**: Utente
 
 ### Checklist Pre-Avvio
 - [x] Interactive Brokers Account Configurato

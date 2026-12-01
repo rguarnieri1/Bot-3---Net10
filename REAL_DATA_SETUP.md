@@ -206,7 +206,6 @@ dotnet run
     ↓
 📊 Analisi completata
     ↓
-✉️  Email inviata (se segnale trovato)
 ```
 
 ---

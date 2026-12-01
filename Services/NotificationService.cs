@@ -1,6 +1,4 @@
 using System.Diagnostics;
-using System.Net;
-using System.Net.Mail;
 using BotCripto.Models;
 
 namespace BotCripto.Services;
@@ -8,35 +6,11 @@ namespace BotCripto.Services;
 public class NotificationService
 {
     private readonly string _logDirectory;
-    private readonly bool _emailAlertsEnabled;
-    private readonly string _smtpServer;
-    private readonly int _smtpPort;
-    private readonly string _emailFrom;
-    private readonly List<string> _emailTo;
-    private readonly string _emailPassword;
-    private readonly bool _emailOnSignal;
-    private readonly bool _emailOnTrade;
-    private readonly bool _emailOnError;
 
     public NotificationService()
     {
         _logDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Logs");
         Directory.CreateDirectory(_logDirectory);
-
-        // Load email settings from environment or appsettings
-        _emailAlertsEnabled = GetConfigBool("ENABLE_EMAIL_ALERTS", false);
-        _smtpServer = GetConfigString("SMTP_SERVER", "smtp.gmail.com");
-        _smtpPort = GetConfigInt("SMTP_PORT", 587);
-        _emailFrom = GetConfigString("EMAIL_FROM", "");
-        _emailPassword = GetConfigString("EMAIL_APP_PASSWORD", "");
-        _emailOnSignal = GetConfigBool("EMAIL_ON_SIGNAL", true);
-        _emailOnTrade = GetConfigBool("EMAIL_ON_TRADE", true);
-        _emailOnError = GetConfigBool("EMAIL_ON_ERROR", true);
-
-        var emailToStr = GetConfigString("EMAIL_TO", "");
-        _emailTo = string.IsNullOrEmpty(emailToStr)
-            ? new List<string> { _emailFrom }
-            : emailToStr.Split(';').Select(e => e.Trim()).ToList();
     }
 
     public async Task SendNotificationAsync(AnalysisResult result)
@@ -53,18 +27,6 @@ public class NotificationService
         catch (Exception ex)
         {
             Console.WriteLine($"Errore nella notifica Windows: {ex.Message}");
-        }
-
-        if (_emailAlertsEnabled && _emailOnSignal)
-        {
-            try
-            {
-                await SendEmailNotificationAsync(result);
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"⚠️  Errore invio email: {ex.Message}");
-            }
         }
     }
 
@@ -215,192 +177,5 @@ $toast = New-Object Windows.UI.Notifications.ToastNotification $xml
     private string FormatNotification(AnalysisResult result)
     {
         return $"[{result.StrategyName}] {result.Symbol}: {result.Signal} @ ${result.CurrentPrice:F8}";
-    }
-
-    private async Task SendEmailNotificationAsync(AnalysisResult result)
-    {
-        if (string.IsNullOrEmpty(_emailFrom) || string.IsNullOrEmpty(_emailPassword) || _emailTo.Count == 0)
-        {
-            Console.WriteLine("⚠️  Email alerts disabilitati: credenziali mancanti");
-            return;
-        }
-
-        try
-        {
-            var subject = $"🤖 BotCripto: {result.Signal} - {result.Symbol}";
-            var body = FormatEmailBody(result);
-
-            using (var client = new SmtpClient(_smtpServer, _smtpPort))
-            {
-                client.EnableSsl = true;
-                client.Credentials = new NetworkCredential(_emailFrom, _emailPassword);
-
-                var mailMessage = new MailMessage
-                {
-                    From = new MailAddress(_emailFrom),
-                    Subject = subject,
-                    Body = body,
-                    IsBodyHtml = true
-                };
-
-                foreach (var email in _emailTo)
-                {
-                    mailMessage.To.Add(new MailAddress(email));
-                }
-
-                await Task.Run(() => client.Send(mailMessage));
-                mailMessage.Dispose();
-
-                Console.WriteLine($"✉️  Email inviata a {string.Join(", ", _emailTo)}");
-            }
-        }
-        catch (Exception ex)
-        {
-            throw new InvalidOperationException($"Errore invio email: {ex.Message}", ex);
-        }
-    }
-
-    private string FormatEmailBody(AnalysisResult result)
-    {
-        var signalEmoji = result.Signal.Contains("BUY") ? "🟢" : "🔴";
-        var html = $@"
-<html>
-<head>
-    <style>
-        body {{ font-family: Arial, sans-serif; }}
-        .container {{ background-color: #f5f5f5; padding: 20px; border-radius: 8px; }}
-        .header {{ color: #333; font-size: 24px; font-weight: bold; margin-bottom: 20px; }}
-        .signal {{ font-size: 20px; color: {(result.Signal.Contains("BUY") ? "#00aa00" : "#cc0000")}; font-weight: bold; margin-bottom: 10px; }}
-        .info {{ background-color: white; padding: 15px; border-radius: 5px; margin-bottom: 10px; }}
-        .label {{ color: #666; font-weight: bold; }}
-        .value {{ color: #333; }}
-        .indicators {{ background-color: white; padding: 15px; border-radius: 5px; }}
-        .indicator-row {{ display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid #eee; }}
-        .footer {{ color: #999; font-size: 12px; margin-top: 20px; text-align: center; }}
-    </style>
-</head>
-<body>
-    <div class='container'>
-        <div class='header'>{signalEmoji} SEGNALE DI TRADING</div>
-
-        <div class='signal'>{result.Signal}</div>
-
-        <div class='info'>
-            <div class='label'>Criptovaluta:</div>
-            <div class='value'>{result.Symbol}</div>
-        </div>
-
-        <div class='info'>
-            <div class='label'>Prezzo:</div>
-            <div class='value'>${result.CurrentPrice:F8}</div>
-        </div>
-
-        <div class='info'>
-            <div class='label'>Strategia:</div>
-            <div class='value'>{result.StrategyName}</div>
-        </div>
-
-        <div class='info'>
-            <div class='label'>Orario Analisi:</div>
-            <div class='value'>{result.AnalysisTime:yyyy-MM-dd HH:mm:ss}</div>
-        </div>
-
-        <div class='indicators'>
-            <div class='label'>Indicatori Tecnici:</div>";
-
-        foreach (var indicator in result.Indicators)
-        {
-            html += $@"
-            <div class='indicator-row'>
-                <span>{indicator.Key}:</span>
-                <span><strong>{indicator.Value:F4}</strong></span>
-            </div>";
-        }
-
-        html += @"
-        </div>
-
-        <div class='footer'>
-            <p>🤖 Segnale automatico da BotCripto</p>
-            <p>Non rispondere a questa email</p>
-        </div>
-    </div>
-</body>
-</html>";
-
-        return html;
-    }
-
-    public async Task SendEmailTradeNotificationAsync(string symbol, string action, decimal price, decimal profitLoss, decimal profitLossPercent)
-    {
-        if (!_emailAlertsEnabled || !_emailOnTrade || string.IsNullOrEmpty(_emailFrom))
-            return;
-
-        try
-        {
-            var subject = $"🤖 BotCripto: Trade {action} - {symbol}";
-            var emoji = profitLoss >= 0 ? "✅" : "❌";
-            var color = profitLoss >= 0 ? "#00aa00" : "#cc0000";
-
-            var html = $@"
-<html>
-<head>
-    <style>
-        body {{ font-family: Arial, sans-serif; }}
-        .container {{ background-color: #f5f5f5; padding: 20px; border-radius: 8px; }}
-        .header {{ color: #333; font-size: 24px; font-weight: bold; margin-bottom: 20px; }}
-        .info {{ background-color: white; padding: 15px; border-radius: 5px; margin-bottom: 10px; }}
-        .pnl {{ font-size: 20px; color: {color}; font-weight: bold; }}
-    </style>
-</head>
-<body>
-    <div class='container'>
-        <div class='header'>{emoji} Trade Chiuso: {symbol}</div>
-        <div class='info'>
-            <p><strong>Azione:</strong> {action}</p>
-            <p><strong>Prezzo:</strong> ${price:F8}</p>
-            <p class='pnl'>P&L: {profitLossPercent:F2}% ({profitLoss:F8})</p>
-        </div>
-    </div>
-</body>
-</html>";
-
-            using (var client = new SmtpClient(_smtpServer, _smtpPort))
-            {
-                client.EnableSsl = true;
-                client.Credentials = new NetworkCredential(_emailFrom, _emailPassword);
-
-                var mailMessage = new MailMessage(_emailFrom, string.Join(";", _emailTo))
-                {
-                    Subject = subject,
-                    Body = html,
-                    IsBodyHtml = true
-                };
-
-                await Task.Run(() => client.Send(mailMessage));
-                mailMessage.Dispose();
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"⚠️  Errore invio email trade: {ex.Message}");
-        }
-    }
-
-    private string GetConfigString(string key, string defaultValue)
-    {
-        return Environment.GetEnvironmentVariable(key) ?? defaultValue;
-    }
-
-    private bool GetConfigBool(string key, bool defaultValue)
-    {
-        var value = Environment.GetEnvironmentVariable(key);
-        return string.IsNullOrEmpty(value) ? defaultValue : bool.Parse(value);
-    }
-
-    private int GetConfigInt(string key, int defaultValue)
-    {
-        var value = Environment.GetEnvironmentVariable(key);
-        return string.IsNullOrEmpty(value) ? defaultValue : int.Parse(value);
     }
 }

@@ -79,8 +79,7 @@ dotnet run
 │    └─ Analisi EMA Ribbon        │
 │        ↓                         │
 │ 3. Se Segnale:                  │
-│    └─ Email Alert ✉️            │
-│        └─ Desktop Notification  │
+│    └─ Desktop Notification      │
 │                                 │
 │ Next Ciclo: +5 minuti           │
 └─────────────────────────────────┘
@@ -129,14 +128,6 @@ netstat -ano | findstr :7496
 📁 bin/Release/net10.0/Logs/
 ├── signals_2026-09-08.log  (segnali)
 └── trades_2026-09-08.log   (trades)
-```
-
-### Email Alerts
-```
-✉️  Email inviata quando:
-├─ Nuovo segnale BUY/SELL
-├─ Trade chiuso
-└─ Errore critico
 ```
 
 ---
